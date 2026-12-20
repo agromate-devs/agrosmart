@@ -20,17 +20,17 @@
 static char setting_topic[42];         // agrosmart/agrosmart_<MAC>/settings
 static char legacy_setting_topic[32];  // agrosmart/<MAC>/settings
 static int legacy_subscribe_id = -1;
-// True when the last command came from the legacy topic (server <= 0.0.2)
+// True when the last command came from the legacy topic (server < 0.3)
 // Used for agrosmart info
 static volatile bool legacy_server = false;
 
 /**
  * @brief Subscribes to the per-device settings topics.
  *
- * Server 0.0.3 uses the MQTT username as second topic level, because the broker
+ * Server 0.3 uses the MQTT username as second topic level, because the broker
  * ACLs use the %u pattern to restrict every device to its own topics. Older
  * servers use only the MAC address. A server publishes on only one of the two
- * topics, so both are subscribed. The ACLs of server 0.0.3 deny the legacy one:
+ * topics, so both are subscribed. The ACLs of server 0.3 deny the legacy one:
  * that failure is expected, see handle_subscribed().
  *
  * @param client MQTT client handle.
@@ -67,8 +67,8 @@ static void handle_subscribed(esp_mqtt_event_handle_t event) {
 
   if (event->msg_id == legacy_subscribe_id) {
     ESP_LOGI(TAG, "Legacy settings topic %s",
-             denied ? "denied: server >= 0.0.3"
-                    : "accepted: server <= 0.0.2 or ACLs not updated");
+             denied ? "denied: server >= 0.3"
+                    : "accepted: server < 0.3 or ACLs not updated");
   } else if (denied) {
     ESP_LOGE(TAG, "Settings topic denied by the broker, check the ACLs");
   }
