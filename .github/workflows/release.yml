@@ -4,7 +4,8 @@ name: Release standard firmware
 # at its Kconfig default) and publishes it as a GitHub release.
 # Keep sdkconfig.defaults up to date when new options are added (idf.py
 # save-defconfig on a build with the standard configuration).
-# The Agromate website web flasher downloads the assets of the latest release.
+# The Agromate website bundles the assets of the latest release for its web flasher,
+# so it is rebuilt after every release.
 #
 # Release: git tag v1.2.3 && git push origin v1.2.3
 
@@ -60,3 +61,22 @@ jobs:
             gh release create "$TAG" release/* --title "Agrosmart $TAG" --notes-file .github/release-notes.md --verify-tag
           fi
 
+  # The website bundles the latest firmware release at build time: rebuild it to
+  # update the web flasher. The default GITHUB_TOKEN can't reach other repositories,
+  # so this needs the WEBSITE_DEPLOY_TOKEN secret: a fine-grained token with
+  # "Actions: read and write" on agromate-devs/website only.
+  update-website:
+    name: Rebuild the website
+    needs: release
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Trigger website deploy
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::WEBSITE_DEPLOY_TOKEN secret is not set: the website was not rebuilt"
+            exit 1
+          fi
+          gh workflow run deploy.yml --repo agromate-devs/website --ref main
