@@ -179,6 +179,28 @@ static void handle_setting_update(esp_mqtt_event_handle_t event) {
   cJSON_Delete(payload);
 }
 
+/**
+ * @brief Logs the cause of an MQTT error, including the TLS details.
+ *
+ * @param error Error codes of the MQTT_EVENT_ERROR event.
+ */
+static void log_mqtt_error(const esp_mqtt_error_codes_t* error) {
+  if (error == NULL) {
+    return;
+  }
+  if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+    ESP_LOGE(TAG, "Connection refused by the broker, code: 0x%x",
+             error->connect_return_code);
+  } else if (error->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+    ESP_LOGE(TAG,
+             "Transport error: %s, TLS stack: 0x%x, certificate flags: 0x%x, "
+             "socket errno: %d",
+             esp_err_to_name(error->esp_tls_last_esp_err),
+             error->esp_tls_stack_err, error->esp_tls_cert_verify_flags,
+             error->esp_transport_sock_errno);
+  }
+}
+
 void mqtt_connection_handler(void* handler_args, esp_event_base_t base,
                              int32_t event_id, void* event_data) {
   esp_mqtt_event_handle_t event = event_data;
@@ -223,6 +245,7 @@ void mqtt_connection_handler(void* handler_args, esp_event_base_t base,
       error_cnt = 0;
       break;
     case MQTT_EVENT_ERROR:
+      log_mqtt_error(event->error_handle);
       if (error_cnt++ > 10) {
         ESP_LOGE(TAG, "Too many MQTT errors, restarting...");
         esp_restart();

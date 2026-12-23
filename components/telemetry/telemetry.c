@@ -1,6 +1,7 @@
 #include "telemetry.h"
 
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -26,7 +27,8 @@
 /**
  * @brief Extracts the broker IP from the MQTT URL stored in NVS.
  *
- * The MQTT URL is expected to be in the format "mqtt://<ip>" or "mqtt://<ip>:<port>".
+ * The MQTT URL is expected to be in the format "mqtt[s]://<host>" or
+ * "mqtt[s]://<host>:<port>".
  *
  * @param[out] ip_buf Buffer to hold the extracted IP string.
  * @param[in]  buf_size Size of ip_buf.
@@ -39,10 +41,10 @@ static esp_err_t get_broker_ip(char* ip_buf, size_t buf_size) {
     return ESP_ERR_NOT_FOUND;
   }
 
-  // Expect format: mqtt://<ip> or mqtt://<ip>:<port>
-  const char* prefix = "mqtt://";
+  // Expect format: mqtt[s]://<host> or mqtt[s]://<host>:<port>
+  const char* prefix = "://";
   char* start = strstr(mqtt_url, prefix);
-  if (start == NULL) {
+  if (start == NULL || strncasecmp(mqtt_url, "mqtt", 4) != 0) {
     ESP_LOGE(TAG, "Invalid mqtt_url format: %s", mqtt_url);
     free(mqtt_url);
     return ESP_ERR_INVALID_ARG;

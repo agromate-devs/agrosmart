@@ -1268,7 +1268,12 @@ CONFIG_NTP_RETRY_COUNT=10
 #
 # MQTT
 #
-CONFIG_MQTT_INSECURE=y
+
+#
+# The broker URL received during pairing selects MQTTS (mqtts://) or plain MQTT (mqtt://)
+#
+# default:
+# CONFIG_MQTT_CUSTOM_CERT is not set
 # end of MQTT
 
 #
@@ -1288,6 +1293,8 @@ CONFIG_ENABLE_AUTO_OTA_UPDATE=y
 # default:
 CONFIG_OTA_UPDATE_CHECK_INTERVAL=21600
 CONFIG_OTA_UPDATE_URL="https://raw.githubusercontent.com/agromate-devs/OTA/refs/heads/main/"
+# default:
+# CONFIG_OTA_CUSTOM_CERT is not set
 # CONFIG_UNSAFE_OTA_UPDATE is not set
 # end of OTA Update
 # end of Agrosmart configuration

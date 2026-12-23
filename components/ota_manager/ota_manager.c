@@ -12,6 +12,11 @@
 
 #define TAG "ota_manager"
 
+#if CONFIG_OTA_CUSTOM_CERT
+// certs/ota_ca.pem, embedded by CMakeLists.txt
+extern const char ota_ca_pem_start[] asm("_binary_ota_ca_pem_start");
+#endif
+
 typedef struct {
   esp_http_client_config_t* version_http_config;
   esp_http_client_config_t* agrosmart_http_config;
@@ -68,7 +73,6 @@ static bool check_update(const esp_http_client_config_t* version_http_config) {
 
         if (strcmp(remote_sha256, local_sha256) == 0) {
           ESP_LOGI(TAG, "Firmware is already up to date. Skipping OTA.");
-          return false;
         } else {
           update_available = true;
         }
@@ -100,6 +104,24 @@ static bool ota_update(ota_update_param_t* param) {
 
   ESP_LOGE(TAG, "OTA failed: %s", esp_err_to_name(ret));
   return false;
+}
+
+/**
+ * @brief Sets how the certificate of the OTA server is verified.
+ *
+ * Uses the custom certificate embedded at build time or the ESP-IDF CA bundle.
+ *
+ * @param config HTTP client configuration to update.
+ */
+static void set_server_verification(esp_http_client_config_t* config) {
+#if CONFIG_UNSAFE_OTA_UPDATE
+  config->cert_pem = NULL;
+  config->skip_cert_common_name_check = true;
+#elif CONFIG_OTA_CUSTOM_CERT
+  config->cert_pem = ota_ca_pem_start;
+#else
+  config->crt_bundle_attach = esp_crt_bundle_attach;
+#endif
 }
 
 static ota_update_param_t* prepare_ota_params() {
@@ -135,11 +157,8 @@ static ota_update_param_t* prepare_ota_params() {
   ESP_LOGW(TAG,
            "OTA over HTTP is enabled. This is insecure and should only be used "
            "for testing.");
-  agrosmart_http_config->cert_pem = NULL;
-  agrosmart_http_config->skip_cert_common_name_check = true;
-#else
-  agrosmart_http_config->crt_bundle_attach = esp_crt_bundle_attach;
 #endif
+  set_server_verification(agrosmart_http_config);
 
   // Fetch version.txt to get the remote ELF SHA256 hash
   esp_http_client_config_t* version_http_config =
@@ -153,13 +172,7 @@ static ota_update_param_t* prepare_ota_params() {
   }
 
   version_http_config->url = version_txt_url;
-
-#if CONFIG_UNSAFE_OTA_UPDATE
-  version_http_config->skip_cert_common_name_check = true;
-  version_http_config->cert_pem = NULL;
-#else
-  version_http_config->crt_bundle_attach = esp_crt_bundle_attach;
-#endif
+  set_server_verification(version_http_config);
 
   ota_update_param_t* params = malloc(sizeof(ota_update_param_t));
   if (params == NULL) {

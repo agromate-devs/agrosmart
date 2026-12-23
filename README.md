@@ -69,6 +69,25 @@ All the options (GPIOs, sensor types, intervals, pump flow rate, OTA, NTP...) ar
 > `idf.py set-target` regenerates `sdkconfig`. Run `idf.py save-defconfig` to keep your options in `sdkconfig.defaults`
 > before changing chip.
 
+## MQTT security
+
+The broker URL received during pairing selects the connection:
+
+- `mqtts://`: encrypted. The broker certificate is verified with the ESP-IDF CA bundle, for certificates issued by a
+  public CA. For a private CA or a self-signed certificate, put the PEM in `certs/mqtt_ca.pem` and enable **Agrosmart
+  configuration → MQTT → Verify MQTTS brokers with a custom certificate**.
+- `mqtt://`: **insecure**. The MQTT password, the device info and the messages are sent in clear text: use it only on a
+  network you trust.
+
+The official OTA updates don't contain your certificate and would replace your firmware. With a custom certificate, set
+`OTA_UPDATE_URL` to your own HTTP(S) server, e.g. the Agromate API server, and upload `agrosmart.bin` and `version.txt`
+to it as static files (see `upload_ota_ssh.sh`).
+
+If that server uses HTTPS with a private CA or a self-signed certificate, put the PEM in `certs/ota_ca.pem` and enable
+**Agrosmart configuration → OTA Update → Verify the OTA server with a custom certificate**. The certificate must be valid
+for the host in `OTA_UPDATE_URL`. Every firmware you publish must embed the certificate needed for the next update:
+before replacing the CA of the server, release a firmware with both certificates in `ota_ca.pem`.
+
 ## Project structure
 
 ```text

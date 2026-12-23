@@ -180,11 +180,20 @@ config NTP_RETRY_COUNT
 endmenu
 
     menu "MQTT"
-        config MQTT_INSECURE
-            bool "Skip MQTT broker certificate CN verification"
+        comment "The broker URL received during pairing selects MQTTS (mqtts://) or plain MQTT (mqtt://)"
+
+        config MQTT_CUSTOM_CERT
+            bool "Verify MQTTS brokers with a custom certificate"
             default n
             help
-                Skip the Common Name (CN) check of the MQTT broker TLS certificate. Useful when the broker certificate CN doesn't match the broker hostname (e.g. self-signed certificates or IP-based connections). This is not recommended for production use as it may expose the device to man-in-the-middle attacks. Use only for testing purposes.
+                By default the certificate of mqtts:// brokers is verified with the CA bundle of ESP-IDF, for certificates issued by a public CA (e.g. Let's Encrypt). Enable this option for brokers with a private CA or a self-signed certificate: certs/mqtt_ca.pem is embedded in the firmware at build time and replaces the bundle for the MQTT connection. Use the CA that signed the broker certificate, or the broker certificate itself if it's self-signed, never the private key. The official OTA updates don't contain your certificate: set OTA_UPDATE_URL to your own server. It has no effect on mqtt:// brokers, whose connection is not encrypted.
+
+        config MQTT_SKIP_CN_CHECK
+            bool "Skip broker certificate CN verification"
+            default n
+            depends on MQTT_CUSTOM_CERT
+            help
+                Don't check that the broker certificate was issued for the host in the broker URL. Useful when the broker is reached through an IP address missing from the certificate. Any certificate signed by the custom CA is accepted.
     endmenu
 
     menu "Telemetry"
@@ -192,7 +201,7 @@ endmenu
             bool "Enable telemetry server"
             default y
             help
-                Enable telemetry server feature. If enabled, the device will start a telemetry HTTP server that read device logs 
+                Enable telemetry server feature. If enabled, the device will start a telemetry HTTP server that read device logs
         config TELEMETRY_PORT
             int "Telemetry server port"
             default 3000
@@ -219,6 +228,13 @@ endmenu
             default "https://raw.githubusercontent.com/agromate-devs/OTA/refs/heads/main/"
             help
                 URL to download the OTA update firmware binary.
+
+        config OTA_CUSTOM_CERT
+            bool "Verify the OTA server with a custom certificate"
+            default n
+            depends on !UNSAFE_OTA_UPDATE
+            help
+                By default the certificate of the OTA server is verified with the CA bundle of ESP-IDF, for certificates issued by a public CA (e.g. Let's Encrypt). Enable this option if OTA_UPDATE_URL is an https:// server with a private CA or a self-signed certificate: certs/ota_ca.pem is embedded in the firmware at build time and replaces the bundle for the OTA updates, so the official OTA server is no longer accepted. Use the CA that signed the server certificate, or the server certificate itself if it's self-signed, never the private key. The certificate must be valid for the host in OTA_UPDATE_URL.
 
         config UNSAFE_OTA_UPDATE
             bool "Allow unsafe OTA update"

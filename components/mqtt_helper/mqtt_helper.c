@@ -1,6 +1,8 @@
 #include <esp_mac.h>
 #include <string.h>
+#include <strings.h>
 #include "cJSON.h"
+#include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -13,6 +15,13 @@
 #define TAG "MQTT Helper"
 #define METRICS_TOPIC "agrosmart/metrics"
 
+#define MQTTS_SCHEME "mqtts://"
+
+#if CONFIG_MQTT_CUSTOM_CERT
+// certs/mqtt_ca.pem, embedded by CMakeLists.txt
+extern const char mqtt_ca_pem_start[] asm("_binary_mqtt_ca_pem_start");
+#endif
+
 static esp_mqtt_client_handle_t client;
 
 /**
@@ -20,6 +29,9 @@ static esp_mqtt_client_handle_t client;
  *
  * Loads broker credentials from NVS, builds client identity from the device
  * MAC address, registers the MQTT event handler and starts the client.
+ * The scheme of the broker URL received during pairing selects MQTTS or plain
+ * MQTT. With MQTTS the broker certificate is always verified, with the ESP-IDF
+ * CA bundle or with the custom certificate embedded at build time.
  */
 void mqtt_app_start(void) {
   char* mqtt_url = malloc(50 * sizeof(char));
@@ -63,14 +75,30 @@ void mqtt_app_start(void) {
       .credentials.client_id = mqtt_username,
       .credentials.username = mqtt_username,
       .credentials.authentication.password = esp_password,
-#ifdef CONFIG_MQTT_INSECURE
-      .broker.verification = {
-          .skip_cert_common_name_check = true,
-      }
+      // Only used with mqtts:// URLs: the scheme selects the transport
+#if CONFIG_MQTT_CUSTOM_CERT
+      .broker.verification.certificate = mqtt_ca_pem_start,
+#if CONFIG_MQTT_SKIP_CN_CHECK
+      .broker.verification.skip_cert_common_name_check = true,
+#endif
+#else
+      .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
 #endif
   };
 
+  if (strncasecmp(mqtt_url, "mqtts://", strlen("mqtts://")) != 0) {
+    ESP_LOGW(TAG,
+             "The broker URL is not mqtts://: credentials and messages are not "
+             "encrypted");
+  }
+
   client = esp_mqtt_client_init(&mqtt_cfg);
+  if (client == NULL) {
+    ESP_LOGE(TAG, "Failed to initialize the MQTT client");
+    free(mqtt_url);
+    free(esp_password);
+    return;
+  }
   esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID,
                                  mqtt_connection_handler, NULL);
   esp_mqtt_client_start(client);

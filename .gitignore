@@ -3,6 +3,8 @@
 .vscode/
 build/
 managed_components/
+# Custom MQTT and OTA CA certificates
+certs/*.pem
 # Standard release build (.github/workflows/release.yml)
 build-release/
 release/
