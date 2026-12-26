@@ -20,6 +20,7 @@
 
 #define TAG "water_manager"
 #define NVS_LAST_RUN_KEY "last_run"
+#define HOUR_MS (60 * 60 * 1000)
 
 // Active-low relays close when the control pin is LOW
 #ifdef CONFIG_WATER_PUMP_GPIO_INVERTED
@@ -74,7 +75,8 @@ static bool run_pump(const int running_time, const bool check_tank) {
   return true;
 }
 
-// Automatic irrigation only, remote irrigation calls run_pump directly
+// Automatic irrigation and cycles requested by the user. Remote irrigation calls
+// run_pump directly, since it must not change the schedule
 // Returns true if the pump has been run, false if the tank is in reserve
 static bool run_water_cycle(const int running_time, const bool check_tank) {
   if (!run_pump(running_time, check_tank)) {
@@ -93,9 +95,65 @@ static bool run_water_cycle_after_refill(const int running_time) {
   return run_water_cycle(running_time, false);
 }
 
-static void delay_hours(const int hours) {
-  for (int hour = 0; hour < hours; ++hour) {
-    vTaskDelay(pdMS_TO_TICKS(60 * 60 * 1000));
+/*
+ * @brief Wait for the next check or run of watering_task, or until the user
+ * requests a water cycle (see request_water_cycle). The wait is split in hours
+ * to avoid tick overflow with long intervals
+ *
+ * @return true if a water cycle has been requested, false if ms are elapsed
+ */
+static bool wait_for_cycle(int64_t ms) {
+  while (ms > 0) {
+    const int64_t step = ms < HOUR_MS ? ms : HOUR_MS;
+    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(step)) > 0) {
+      return true;
+    }
+    ms -= step;
+  }
+  return false;
+}
+
+// Drop the requests received while a cycle was running, to avoid irrigating
+// twice in a row. Must be called by watering_task
+static void discard_cycle_requests(void) {
+  ulTaskNotifyTake(pdTRUE, 0);
+}
+
+// Water cycle run by watering_task, stop_water_pump turns off the pump if the
+// task is deleted in the meantime
+static void run_watering_task_cycle(const int running_time,
+                                    const bool check_tank) {
+  s_watering_task_pump_on = true;
+  run_water_cycle(running_time, check_tank);
+  s_watering_task_pump_on = false;
+  discard_cycle_requests();
+}
+
+/*
+ * @brief Run the water cycle requested by the user. Like remote irrigation, it's
+ * refused if the tank is in reserve and it isn't postponed to the refill
+ */
+static void run_requested_cycle(const int running_time) {
+  // Wait for the end of a remote irrigation, which uses the same pump
+  const SemaphoreHandle_t sem = get_remote_control_semaphore();
+  if (sem != NULL) {
+    xSemaphoreTake(sem, portMAX_DELAY);
+  }
+
+  if (is_water_in_reserve()) {
+    ESP_LOGW(TAG, "Water tank is in reserve, requested water cycle refused");
+    telemetry_send("Requested water cycle refused: water tank in reserve");
+  } else if (wait_water_refill_completion()) {
+    ESP_LOGI(TAG, "Irrigation done after water refill, skipping request");
+    discard_cycle_requests();
+  } else {
+    ESP_LOGI(TAG, "Start requested water cycle. Running time: %d",
+             running_time);
+    run_watering_task_cycle(running_time, false);
+  }
+
+  if (sem != NULL) {
+    xSemaphoreGive(sem);
   }
 }
 
@@ -161,21 +219,25 @@ static void run_threshold_irrigation(const plant_config_t* plant_config,
     // The soil has just been irrigated, so the probe could still read a low
     // moisture: skip the check until the next interval
     ESP_LOGI(TAG, "Irrigation done after water refill, skipping check");
+    discard_cycle_requests();
   } else if (get_soil_moisture() < plant_config->soil_moisture) {
     ESP_LOGI(TAG, "Start irrigation based on soil moisture. Running time: %d",
              running_time);
-    s_watering_task_pump_on = true;
-    run_water_cycle(running_time, true);
-    s_watering_task_pump_on = false;
+    run_watering_task_cycle(running_time, true);
   } else {
     ESP_LOGI(TAG, "Soil moisture is above threshold. No irrigation needed");
   }
-  vTaskDelay(pdMS_TO_TICKS(CONFIG_SOIL_MOISTURE_CHECK_INTERVAL_MS));
+  // The interval restarts after a requested cycle, since the probe could still
+  // read a low moisture
+  while (wait_for_cycle(CONFIG_SOIL_MOISTURE_CHECK_INTERVAL_MS)) {
+    run_requested_cycle(running_time);
+  }
 }
 
 /*
  * @brief Run the pump if the configured frequency is elapsed since the last
- * run, then wait for the next run
+ * run, otherwise wait for the next run. Every cycle, also the ones requested by
+ * the user during the wait, updates last_run, so the next call waits from it
  */
 static void run_time_based_irrigation(const plant_config_t* plant_config,
                                       const int running_time) {
@@ -186,28 +248,20 @@ static void run_time_based_irrigation(const plant_config_t* plant_config,
         last_run + ((int64_t)plant_config->watering_frequency * 60 * 60);
 
     if (time(NULL) < next_run) {
-      ESP_LOGI(TAG,
-               "Skipping irrigation(probably ESP restart or modify). Last "
-               "run was at %s",
-               ctime(&last_run));
       const int64_t remaining_seconds = (int64_t)difftime(next_run, time(NULL));
-      delay_hours((int)(remaining_seconds / 3600));
-      vTaskDelay(pdMS_TO_TICKS((remaining_seconds % 3600) * 1000));
+      ESP_LOGI(TAG, "Next irrigation in %d seconds. Last run was at %s",
+               (int)remaining_seconds, ctime(&last_run));
+      if (wait_for_cycle(remaining_seconds * 1000)) {
+        run_requested_cycle(running_time);
+      }
       return;
     }
 
     ESP_LOGI(TAG, "Start time based irrigation. Running time: %d", running_time);
-    s_watering_task_pump_on = true;
-    run_water_cycle(running_time, true);
-    s_watering_task_pump_on = false;
+    run_watering_task_cycle(running_time, true);
+  } else {
+    discard_cycle_requests();
   }
-
-  // Either semaphore got released(just finished to irrigate) or
-  // wait_water_refill_completion returned true
-  // In both case delay for the watering_frequency
-  ESP_LOGI(TAG, "Irrigation completed. Next irrigation in %d hours",
-           plant_config->watering_frequency);
-  delay_hours(plant_config->watering_frequency);
 }
 
 void watering_task(void* pvParameters) {

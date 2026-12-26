@@ -48,6 +48,15 @@ void stop_plant_manager();
 void parse_control_message(const cJSON* payload);
 
 /**
+ * @brief Request to run now a water cycle with the configured water quantity.
+ *
+ * Doesn't block: the cycle is run by watering_task, which reschedules the next
+ * automatic irrigation from it. Requests received while a cycle is running are
+ * ignored.
+ */
+void request_water_cycle();
+
+/**
  * @brief Delete stored plant in NVS
  */
 void delete_plant();

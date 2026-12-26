@@ -22,6 +22,10 @@ void init_water_pump(void);
  *   activated for the calculated running time. The check interval is defined by
  *   CONFIG_SOIL_MOISTURE_CHECK_INTERVAL_MS.
  *
+ * A task notification makes the task run a water cycle
+ * immediately, with the configured water quantity. The cycle updates the last
+ * run, so the next one is scheduled from it. The request is refused if the water
+ * tank is in reserve.
  *
  * @param[in] pvParameters Pointer to a @c plant_config_t structure containing
  *                         the plant's watering parameters (water quantity,

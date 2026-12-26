@@ -226,6 +226,15 @@ void parse_control_message(const cJSON* payload) {
   }
 }
 
+void request_water_cycle() {
+  if (watering_task_handle == NULL) {
+    ESP_LOGE(TAG, "Watering task isn't running, cannot run a water cycle");
+    return;
+  }
+  // The cycle is run by watering_task, which also reschedules the next one
+  xTaskNotifyGive(watering_task_handle);
+}
+
 void clean_humidifier_task() {
   remote_humidifier_task_handle = NULL;
 }

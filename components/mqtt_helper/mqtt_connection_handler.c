@@ -154,6 +154,12 @@ static void handle_setting_update(esp_mqtt_event_handle_t event) {
       return;
     }
     parse_control_message(payload);
+  } else if (strcmp(item->valuestring, "water_cycle") == 0) {
+    if (plant_assigned) {
+      request_water_cycle();
+    } else {
+      ESP_LOGW(TAG, "No plant assigned, cannot run a water cycle");
+    }
   } else if (strcmp(item->valuestring, "config") == 0) {
     if (!plant_assigned)
       plant_assigned = true;
