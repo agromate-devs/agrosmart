@@ -119,6 +119,17 @@ bool parse_plant_config_json(cJSON* root, plant_config_t* out_config) {
     }
   }
 
+  // Optional: older servers don't send it. An invalid timezone must not discard
+  // the whole configuration, set_timezone() uses the default one
+  const cJSON* timezone_item =
+      cJSON_GetObjectItemCaseSensitive(root, "timezonePosix");
+  if (cJSON_IsString(timezone_item) && timezone_item->valuestring != NULL &&
+      strlen(timezone_item->valuestring) < sizeof(config.timezone)) {
+    strcpy(config.timezone, timezone_item->valuestring);
+  } else {
+    ESP_LOGW(TAG, "Field 'timezonePosix' missing or invalid. Using default");
+  }
+
   *out_config = config;
   return true;
 

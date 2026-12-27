@@ -1,11 +1,32 @@
 #include "time_helper.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <time.h>
 #include "esp_log.h"
 
 #define TAG "time_helper"
+
+static void apply_timezone(const char* posix_tz) {
+  setenv("TZ", posix_tz, 1);
+  tzset();
+}
+
+void set_timezone(const char* posix_tz) {
+  if (posix_tz == NULL || posix_tz[0] == '\0') {
+    posix_tz = DEFAULT_TIMEZONE;
+  }
+  apply_timezone(posix_tz);
+
+  // tzset() doesn't report errors: it uses UTC and leaves the name empty
+  if (tzname[0][0] == '\0') {
+    ESP_LOGW(TAG, "Invalid timezone '%s', using the default one", posix_tz);
+    posix_tz = DEFAULT_TIMEZONE;
+    apply_timezone(posix_tz);
+  }
+  ESP_LOGI(TAG, "Timezone set to %s", posix_tz);
+}
 
 light_timer_t* parse_mqtt_time(const char* input_time) {
   int start_h = 0, start_m = 0, end_h = 0, end_m = 0;

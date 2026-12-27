@@ -17,7 +17,8 @@ It is built with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable
 - Irrigation based on a **soil moisture threshold** or on a **fixed schedule**. The water quantity is converted to pump
   run time from the pump flow rate, and the pump doesn't run when the tank is empty.
 - Humidification based on a **humidity threshold** or on a **fixed schedule**.
-- **LED strip** grow light with configurable intensity, color and daily on/off window (time synced over NTP).
+- **LED strip** grow light with configurable intensity, color and daily on/off window (time synced over NTP), in
+  the timezone sent by the app with the plant configuration (Europe/Rome if missing), DST included.
 - Periodic metrics published on MQTT (`agrosmart/metrics`), configuration and commands received on
   `agrosmart/<MAC>/settings`.
 - **OTA updates**: the device compares the SHA-256 of the published firmware with its own and updates itself.

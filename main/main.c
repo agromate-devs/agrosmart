@@ -13,9 +13,11 @@
 #include "mqtt_helper.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#include "plant_manager.h"
 #include "sensors.h"
 #include "smartconfig.h"
 #include "telemetry.h"
+#include "time_helper.h"
 #include "water_level_sensor.h"
 #include "water_manager.h"
 #include "wifi.h"
@@ -43,22 +45,36 @@ static void init_network(void) {
 bool plant_assigned = false;
 
 /**
+ * @brief Updates the light timer after the first synchronization.
+ *
+ * Needed when sntp_task times out: MQTT starts anyway, so the light timer
+ * could be waiting on a wrong time (1970). Normally MQTT starts after the
+ * synchronization and there is nothing to update.
+ *
+ * SNTP calls it at every synchronization (every hour), but the next ones only
+ * correct small drifts: notifying them would briefly turn off the light.
+ */
+static void on_time_sync(struct timeval* tv) {
+  static bool synchronized = false;
+  if (!synchronized) {
+    synchronized = true;
+    notify_light_timer();
+  }
+}
+
+/**
  * @brief Initializes SNTP for system time synchronization via NTP.
  *
- * Configures SNTP to poll pool.ntp.org and sets CET/CEST timezone
- * so that POSIX functions like gettimeofday() return the correct local time.
+ * SNTP only sets the UTC time. The timezone is set by set_timezone(), with the
+ * default one at boot and then with the one of the plant configuration.
  */
 static void init_sntp(void) {
   ESP_LOGI(TAG, "Initializing SNTP");
   esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
   esp_sntp_setservername(0, CONFIG_NTP_SERVER);
   sntp_set_sync_mode(SNTP_SYNC_MODE_IMMED);
+  sntp_set_time_sync_notification_cb(on_time_sync);
   esp_sntp_init();
-
-  // Set timezone to Europe/Rome (CET-1 / CEST-2 with DST)
-  // TODO: Support custom timezone
-  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
-  tzset();
 
   ESP_LOGI(TAG, "SNTP initialized, waiting for time sync...");
 }
@@ -118,6 +134,8 @@ static void sntp_task(void* pvParameters) {
 
 void app_main(void) {
   ESP_ERROR_CHECK(nvs_flash_init());
+  // Before the network, so it can't replace the timezone received from MQTT
+  set_timezone(NULL);
   init_network();
   xTaskCreate(sntp_task, "sntp_task", 4096, NULL, 3, NULL);
   init_humidifier();

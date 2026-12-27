@@ -14,6 +14,7 @@
 #include "light_manager.h"
 #include "monitoring_tasks.h"
 #include "remote_control.h"
+#include "telemetry.h"
 #include "water_manager.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -32,27 +33,47 @@ static TaskHandle_t watering_task_handle = NULL;
 static TaskHandle_t sensor_checking_task_handle = NULL;
 static TaskHandle_t light_task_handle = NULL;
 
-static void start_plant_tasks(const plant_config_t* plant_config) {
-  const uint32_t int_light_color =
-      strtoul(plant_config->light_color, NULL, 10);
-  if (int_light_color != 0 && plant_config->light_duration[0] != '\0') {
-    //start_light_timer(plant_config->light_duration, int_light_color);
-    light_task_arg_t* light_task_arg = malloc(sizeof(light_task_arg_t));
-    if (light_task_arg == NULL) {
-      ESP_LOGE(TAG, "Failed to allocate memory for light_task_arg_t");
-      abort();
-    }
-    light_task_arg->light_color = int_light_color;
-    light_task_arg->time_range = malloc(sizeof(char) * 12);
-    if (light_task_arg->time_range == NULL) {
-      ESP_LOGE(TAG, "Failed to allocate memory for light_task_arg_t");
-      abort();
-    }
-    strcpy(light_task_arg->time_range, plant_config->light_duration);
-
-    xTaskCreate(light_timer_task, "light_timer_task", 8192,
-                (void*)light_task_arg, 5, &light_task_handle);
+/**
+ * @brief Creates light_timer_task, only if the light is enabled and its window
+ * is valid. Otherwise light_task_handle stays NULL.
+ */
+static void start_light_task(const plant_config_t* plant_config) {
+  const uint32_t light_color = strtoul(plant_config->light_color, NULL, 10);
+  if (light_color == 0 || plant_config->light_duration[0] == '\0') {
+    return;
   }
+
+  light_timer_t* window = parse_mqtt_time(plant_config->light_duration);
+  if (window == NULL) {
+    ESP_LOGE(TAG, "Invalid light window, light timer not started");
+    telemetry_send("Invalid time range for light timer");
+    return;
+  }
+  if (window->start_h == window->end_h && window->start_m == window->end_m) {
+    ESP_LOGI(TAG, "Light disabled by the user");
+    free(window);
+    return;
+  }
+
+  light_task_arg_t* light_task_arg = malloc(sizeof(light_task_arg_t));
+  if (light_task_arg == NULL) {
+    ESP_LOGE(TAG, "Failed to allocate memory for light_task_arg_t");
+    abort();
+  }
+  light_task_arg->window = *window;
+  light_task_arg->light_color = light_color;
+  free(window);
+
+  if (xTaskCreate(light_timer_task, "light_timer_task", 8192,
+                  (void*)light_task_arg, 5, &light_task_handle) != pdPASS) {
+    ESP_LOGE(TAG, "Failed to create light_timer_task");
+    free(light_task_arg);
+    light_task_handle = NULL;
+  }
+}
+
+static void start_plant_tasks(const plant_config_t* plant_config) {
+  start_light_task(plant_config);
 
   xTaskCreate(sensor_checking, "sensor_checking_task", 4096,
               (void*)plant_config, 5,
@@ -107,6 +128,8 @@ void start_plant_manager(cJSON* payload) {
            s_plant_config.humidification_duration);
   ESP_LOGI(TAG, "=========================");
 
+  // Before starting the tasks, the light window is in local time
+  set_timezone(s_plant_config.timezone);
   start_plant_tasks(&s_plant_config);
 }
 
@@ -126,6 +149,7 @@ void stop_plant_manager() {
   delete_and_clean_task(&watering_task_handle);
   stop_water_pump();
   delete_and_clean_task(&light_task_handle);
+  stop_light();
 
   memset(&s_plant_config, 0, sizeof(s_plant_config));
 
@@ -233,6 +257,12 @@ void request_water_cycle() {
   }
   // The cycle is run by watering_task, which also reschedules the next one
   xTaskNotifyGive(watering_task_handle);
+}
+
+void notify_light_timer() {
+  if (light_task_handle != NULL) {
+    xTaskNotifyGive(light_task_handle);
+  }
 }
 
 void clean_humidifier_task() {

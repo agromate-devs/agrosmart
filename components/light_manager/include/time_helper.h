@@ -13,6 +13,20 @@ typedef struct {
   int end_m;
 } light_timer_t;
 
+// Europe/Rome, used when the configuration doesn't have a valid timezone
+#define DEFAULT_TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"
+// Including the null terminator. The longest rule in tzdata (Pacific/Chatham) has
+// 44 characters
+#define TIMEZONE_MAX_LEN 48
+
+/**
+ * @brief Sets the timezone used by localtime_r() and the other local time functions.
+ *
+ * @param posix_tz POSIX TZ rule, DST included (e.g. "EST5EDT,M3.2.0,M11.1.0").
+ * NULL, empty or malformed values select DEFAULT_TIMEZONE.
+ */
+void set_timezone(const char* posix_tz);
+
 light_timer_t* parse_mqtt_time(const char* input_time);
 
 /**

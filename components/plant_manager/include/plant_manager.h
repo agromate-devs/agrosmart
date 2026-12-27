@@ -9,6 +9,7 @@
 #include "cJSON.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "time_helper.h"
 
 #define PLANT_LIGHT_COLOR_MAX_LEN 11
 #define LIGHT_TIME_RANGE_MAX_LEN 12
@@ -27,6 +28,7 @@ typedef struct {
   bool is_time_based_humidification_enabled;
   int humidification_frequency;
   int humidification_duration;
+  char timezone[TIMEZONE_MAX_LEN];  // POSIX TZ rule, empty if not received
 } plant_config_t;
 
 /**
@@ -55,6 +57,13 @@ void parse_control_message(const cJSON* payload);
  * ignored.
  */
 void request_water_cycle();
+
+/**
+ * @brief Makes the light timer check the time again.
+ *
+ * To be called when the system time changes.
+ */
+void notify_light_timer();
 
 /**
  * @brief Delete stored plant in NVS
